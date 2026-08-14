@@ -9,6 +9,8 @@
 
 #include "Shader.h"
 #include "camera.h"
+#include "Light.h"
+
 
 #include <iostream>
 #include <ostream>
@@ -23,7 +25,7 @@ unsigned int loadImage(const char *filename);
 
 
 Camera camera(glm::vec3(0.0f, 0.0f, 3.0f));
-glm::vec3 lightPos(1.2f,1.0f,2.0f);
+Light light(glm::vec3(1.2f,1.0f,2.0f), glm::vec3(1.0));
 
 
 
@@ -145,15 +147,29 @@ int main() {
     glEnableVertexAttribArray(0);
 
     unsigned int diffuseMap = loadImage("../box.png");
-    unsigned int specularMap = loadImage("../container2_specular.png");
+    unsigned int specularMap = loadImage("../lighting_maps_specular_color.png");
+    unsigned int emissionMap = loadImage("../matrix.jpg");
 
     shader.use();
     shader.setInt("material.diffuseMap", 0);
     shader.setInt("material.specularMap", 1);
+    shader.setInt("material.emissionMap", 2);
 
 
     glEnable(GL_DEPTH_TEST);
 
+    glm::vec3 cubePositions[] = {
+        glm::vec3( 0.0f,  0.0f,  0.0f),
+        glm::vec3( 2.0f,  5.0f, -15.0f),
+        glm::vec3(-1.5f, -2.2f, -2.5f),
+        glm::vec3(-3.8f, -2.0f, -12.3f),
+        glm::vec3( 2.4f, -0.4f, -3.5f),
+        glm::vec3(-1.7f,  3.0f, -7.5f),
+        glm::vec3( 1.3f, -2.0f, -2.5f),
+        glm::vec3( 1.5f,  2.0f, -2.5f),
+        glm::vec3( 1.5f,  0.2f, -1.5f),
+        glm::vec3(-1.3f,  1.0f, -1.5f)
+    };
 
 
     while (!glfwWindowShouldClose(window)) {
@@ -172,7 +188,7 @@ int main() {
         lightPos.z = cos(glfwGetTime()) * 1.0f;
         */
 
-        shader.setVec3("lightPos",lightPos);
+        shader.setVec3("lightPos",light.pos);
         glm::mat4 projection = glm::perspective(glm::radians(camera.Zoom), (float)SCR_WIDTH / (float)SCR_HEIGHT, 0.1f, 100.0f);
         glm::mat4 view = camera.GetViewMatrix();
         shader.setMat4("projection", projection);
@@ -190,32 +206,46 @@ int main() {
         shader.setVec3("light.ambient",0.2f,0.2f,0.2f);
         shader.setVec3("light.diffuse",0.5f,0.5f,0.5f);
         shader.setVec3("light.specular",1.0f,1.0f,1.0f);
-
-
-
+        shader.setFloat("light.constant",1.0f);
+        shader.setFloat("light.linear",  0.027f);
+        shader.setFloat("light.quadratic", 0.0028f);
+        //shader.setVec3("light.position", camera.Position);
+        shader.setVec3("light.direction",glm::vec3(camera.GetViewMatrix()*glm::vec4(0.0f,0.0f,-0.2f,1.0)));
+        shader.setFloat("light.cutOff",glm::cos(glm::radians(12.5f)));
+        shader.setFloat("light.outerCutOff",glm::cos(glm::radians(17.5f)));
+        shader.setVec3("light.position", glm::vec3(camera.GetViewMatrix()*glm::vec4(light.pos,1.0f)));
         shader.setVec3("objectColor",glm::vec3(1.0f, 0.5f, 0.31f));
         //shader.setVec3("lightColor",glm::vec3(1.0f, 1.0f, 1.0f));
-        shader.setVec3("light.pos",lightPos);
-
 
         //* Material Properites*//
 
-        shader.setFloat("material.shininess",64.0f);
-
-        glm::mat4 model = glm::mat4(1.0f);
-        shader.setMat4("model", model);
         glBindVertexArray(VAO);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, diffuseMap);
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, specularMap);
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, emissionMap);
+        glm::mat4 model;
+        shader.setFloat("material.shininess",64.0f);
+        for (int i = 0; i < 10;i++) {
+
+            model = glm::mat4(1.0f);
+            model = glm::translate(model,cubePositions[i]);
+            float angle = 20.0f * i;
+            model = glm::rotate(model,glm::radians(angle),glm::vec3(1.0f, 0.3f, 0.5f));
+            shader.setMat4("model", model);
+
+
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+        }
+
 
         lightCube.use();
         lightCube.setMat4("projection", projection);
         lightCube.setMat4("view", view);
         model = glm::mat4(1.0f);
-        model = glm::translate(model, lightPos);
+        model = glm::translate(model, light.pos);
         model = glm::scale(model, glm::vec3(0.2f)); // a smaller cube
         lightCube.setMat4("model", model);
 
@@ -310,7 +340,7 @@ unsigned int loadImage(const char* filename){
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, format, GL_UNSIGNED_BYTE, data);
         glGenerateMipmap(GL_TEXTURE_2D);
     }else {
-        std::cerr << "Failed to load texture" << std::endl;
+        std::cerr << "Failed to load texture:"<< filename << std::endl;
     }
     stbi_image_free(data);
     stbi_set_flip_vertically_on_load(true);
